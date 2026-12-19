@@ -89,3 +89,7 @@ temp/
 .DS_Store
 *.swp
 *.swo
+
+# Browser tests
+frontend/test-results/
+frontend/playwright-report/

@@ -151,7 +151,7 @@ class HermesClientManager:
                     process.kill()
                 await process.wait()
 
-    async def _start(self, session_id: str, hermes_session_id: str | None) -> HermesProcess:
+    async def _start(self, session_id: str, hermes_session_id: str | None, web: bool) -> HermesProcess:
         settings = get_settings()
         if settings.acp_transport != "stdio":
             raise HermesUnavailableError("Only ACP stdio transport is supported")
@@ -165,6 +165,12 @@ class HermesClientManager:
         if not cwd.is_dir():
             raise HermesUnavailableError(f"Hermes working directory does not exist: {cwd}")
 
+        # The hint is local to this ACP process and never enters the transcript.
+        env = os.environ.copy()
+        if web:
+            prior = env.get("HERMES_ENVIRONMENT_HINT", "")
+            env["HERMES_ENVIRONMENT_HINT"] = f"{prior}\nMAI delivery channel: web".strip()
+
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -174,7 +180,7 @@ class HermesClientManager:
                 stderr=asyncio.subprocess.DEVNULL,
                 # ACP JSON lines can include long tool results and image data.
                 limit=50 * 1024 * 1024,
-                env=os.environ.copy(),
+                env=env,
             )
         except OSError as exc:
             raise HermesUnavailableError("Unable to start Hermes ACP") from exc
@@ -246,7 +252,7 @@ class HermesClientManager:
             )
             raise HermesUnavailableError(detail) from exc
 
-    async def _open(self, session_id: str, previous_id: str | None) -> HermesProcess:
+    async def _open(self, session_id: str, previous_id: str | None, *, web: bool = False) -> HermesProcess:
         entry = self._processes.get(session_id)
         if entry is not None and entry.process.returncode is None:
             return entry
@@ -257,21 +263,21 @@ class HermesClientManager:
         self._starting += 1
         try:
             try:
-                entry = await self._start(session_id, previous_id)
+                entry = await self._start(session_id, previous_id, web)
             except HermesSessionLoadError:
                 # Hermes lost the stored session (e.g. its state store was
                 # reset): start fresh; long-term MEMORY.md survives in the
                 # profile, the transcript does not.
                 logger.info("Opening a fresh Hermes session for app session %s", session_id)
-                entry = await self._start(session_id, None)
+                entry = await self._start(session_id, None, web)
             self._processes[session_id] = entry
             return entry
         finally:
             self._starting -= 1
 
-    async def start_session(self, session_id: str) -> str:
+    async def start_session(self, session_id: str, *, web: bool = False) -> str:
         async with self._session(session_id):
-            return (await self._open(session_id, None)).session_id
+            return (await self._open(session_id, None, web=web)).session_id
 
     async def reset_session(self, session_id: str) -> str:
         """Create a brand-new Hermes session for the app session.
@@ -292,9 +298,11 @@ class HermesClientManager:
         hermes_session_id: str,
         text: str,
         content_blocks: dict[str, str] | None = None,
+        *,
+        web: bool = False,
     ) -> tuple[str, str]:
         async with self._session(session_id):
-            entry = await self._open(session_id, hermes_session_id)
+            entry = await self._open(session_id, hermes_session_id, web=web)
             entry.callbacks.messages.clear()
             prompt_blocks: list[Any] = [TextContentBlock(type="text", text=text)]
             if content_blocks is not None:
@@ -334,7 +342,9 @@ class HermesClientManager:
             # the failure instead of automatically repeating the action.
             return answer, entry.session_id
 
-    async def history(self, session_id: str, hermes_session_id: str | None) -> list[dict[str, str]]:
+    async def history(
+        self, session_id: str, hermes_session_id: str | None, *, web: bool = False
+    ) -> list[dict[str, str]]:
         """Return the session transcript as captured from Hermes.
 
         Served from the warm process cache when one exists; otherwise the
@@ -344,7 +354,7 @@ class HermesClientManager:
         if hermes_session_id is None:
             return []
         async with self._session(session_id):
-            entry = await self._open(session_id, hermes_session_id)
+            entry = await self._open(session_id, hermes_session_id, web=web)
             return [dict(item) for item in entry.history]
 
     async def close_session(self, session_id: str) -> None:

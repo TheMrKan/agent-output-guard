@@ -15,15 +15,18 @@ def _mock_hermes(monkeypatch, hermes_session_id="hermes-abc-123"):
     """Install a scripted hermes_manager: start_session / prompt / history."""
     state = {"hermes_session_id": hermes_session_id, "closed": []}
 
-    async def fake_start(session_id):
+    async def fake_start(session_id, *, web):
+        state["web"] = web
         return state["hermes_session_id"]
 
-    async def fake_prompt(session_id, hermes_session_id, text, content_blocks=None):
+    async def fake_prompt(session_id, hermes_session_id, text, content_blocks=None, *, web):
+        assert web
         if content_blocks is not None:
             return f"answered-image:{content_blocks['mime_type']}", state["hermes_session_id"]
         return f"answered:{text}", state["hermes_session_id"]
 
-    async def fake_history(session_id, hermes_session_id):
+    async def fake_history(session_id, hermes_session_id, *, web):
+        assert web
         if hermes_session_id is None:
             return []
         return [
@@ -112,7 +115,7 @@ def test_delete_session(client, monkeypatch):
 
 
 def test_telegram_chat_maps_to_single_session(client, monkeypatch):
-    _mock_hermes(monkeypatch)
+    state = _mock_hermes(monkeypatch)
     first = client.post(
         "/chat/sessions", json={"source": "telegram", "external_id": "42"}
     ).json()
@@ -121,15 +124,17 @@ def test_telegram_chat_maps_to_single_session(client, monkeypatch):
     ).json()
     assert first["id"] == second["id"]
     assert first["source"] == "telegram"
+    assert state["web"] is False
 
 
 def test_two_sessions_are_isolated(client, monkeypatch):
     seen = {"prompts": []}
 
-    async def fake_start(session_id):
+    async def fake_start(session_id, *, web):
         return f"hermes-{session_id[:8]}"
 
-    async def fake_prompt(session_id, hermes_session_id, text, content_blocks=None):
+    async def fake_prompt(session_id, hermes_session_id, text, content_blocks=None, *, web):
+        assert web
         seen["prompts"].append((session_id, text))
         return f"answer-{session_id[:8]}", hermes_session_id
 

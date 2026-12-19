@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "playwright test",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
@@ -13,9 +14,14 @@
     "@fontsource-variable/manrope": "^5.2.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-markdown": "10.1.0",
+    "rehype-raw": "7.0.0",
+    "rehype-sanitize": "6.0.0",
+    "remark-gfm": "4.0.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",

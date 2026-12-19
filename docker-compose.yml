@@ -59,6 +59,8 @@ services:
       # Hermes session store (state.db) + MEMORY.md: must survive container
       # recreation so agent sessions and long-term memory persist.
       - hermes_home:/root/.hermes
+      # Keep the prompt current even when the session volume already exists.
+      - ./backend/hermes-profile/SOUL.md:/root/.hermes/SOUL.md:ro
     depends_on:
       postgres:
         condition: service_healthy

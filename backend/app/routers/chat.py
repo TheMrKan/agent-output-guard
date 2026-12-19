@@ -76,7 +76,9 @@ async def create_session(
     db.commit()
     db.refresh(session)
     try:
-        session.hermes_session_id = await hermes_manager.start_session(str(session.id))
+        session.hermes_session_id = await hermes_manager.start_session(
+            str(session.id), web=session.source == "web"
+        )
     except HermesUnavailableError as exc:
         db.delete(session)
         db.commit()
@@ -98,7 +100,9 @@ async def list_messages(
     if not session.hermes_session_id:
         return []
     try:
-        return await hermes_manager.history(str(session.id), session.hermes_session_id)
+        return await hermes_manager.history(
+            str(session.id), session.hermes_session_id, web=session.source == "web"
+        )
     except HermesUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -133,6 +137,7 @@ async def send_message(
             session.hermes_session_id,
             prompt_text,
             content_blocks=content_blocks,
+            web=session.source == "web",
         )
     except HermesUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

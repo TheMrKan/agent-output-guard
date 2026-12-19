@@ -316,3 +316,34 @@ def test_process_quota_and_idle_reaping(monkeypatch):
         await manager.close_all()
 
     asyncio.run(scenario())
+
+
+def test_web_hint_is_per_process_and_survives_reload(monkeypatch):
+    environments = []
+
+    async def spawn(*args, **kwargs):
+        environments.append(kwargs["env"]["HERMES_ENVIRONMENT_HINT"])
+        return Process()
+
+    def connect(callbacks, *args, **kwargs):
+        connection = Connection(LoadSessionResponse(field_meta={"ok": True}))
+        connection.bind_callbacks(callbacks)
+        return connection
+
+    monkeypatch.setenv("HERMES_ENVIRONMENT_HINT", "original")
+    monkeypatch.setattr(hermes_client.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(hermes_client, "connect_to_agent", connect)
+    manager = hermes_client.HermesClientManager()
+
+    async def scenario():
+        sid = await manager.start_session("site", web=True)
+        await manager.close_session("site")
+        await manager.history("site", sid, web=True)
+        await manager.close_session("site")
+        await manager.prompt("site", sid, "sample", web=True)
+        await manager.close_session("site")
+        await manager.start_session("telegram")
+        await manager.close_all()
+
+    asyncio.run(scenario())
+    assert environments == ["original\nMAI delivery channel: web"] * 3 + ["original"]

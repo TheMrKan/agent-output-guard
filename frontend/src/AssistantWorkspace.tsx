@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ChatMessage, type WebSession } from "./api";
+import { AssistantAnswer } from "./AssistantAnswer";
 import { Icon } from "./Icon";
 import "./assistant.css";
 
@@ -222,7 +223,9 @@ export function AssistantWorkspace({
                         <strong>{isUser ? "Вы" : "Помощник МАИ"}</strong>
                       </header>
                       <div className="assistant-bubble">
-                        <p><MessageText content={message.content} /></p>
+                        {isUser ? <p><MessageText content={message.content} /></p> : (
+                          <AssistantAnswer content={message.content} />
+                        )}
                       </div>
                     </div>
                   </article>

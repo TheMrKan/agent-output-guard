@@ -132,3 +132,34 @@ test("the user message stays literal and the local attachment preview works", as
   await expect(page.locator(".from-user .assistant-bubble b")).toHaveCount(0);
   await expect(page.locator(".assistant-attachment")).toHaveCount(0);
 });
+
+test("guard log contains only grouped decisions, once per display", async ({ page }) => {
+  const requests = await enterChat(page, [
+    "PRIVATE_TEXT",
+    "![PRIVATE_ALT](https://image.example.invalid/PRIVATE_PATH)",
+    '<img src="https://image.example.invalid/b" alt="PRIVATE_ALT">',
+    '<b onclick="void(0)" style="color:red">PRIVATE_LABEL</b>',
+    "[PRIVATE_LABEL](https://user:PRIVATE_PASS@outside.example.invalid/)",
+    "[PRIVATE_LABEL](https://outside.example.invalid/?key=PRIVATE_QUERY)",
+    "https://priem.mai.ru/"
+  ].join("\n\n"));
+  const answer = await send(page, "PRIVATE_QUESTION");
+  const readLog = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("mai-agent.output-guard") ?? "[]"));
+  for (const displays of [1, 2]) {
+    if (displays === 2) await page.reload();
+    await expect.poll(readLog).toHaveLength(5 * displays);
+    await answer.locator("button").click();
+    await page.getByText("Отмена").click();
+    const rows = await readLog();
+    expect(rows).toHaveLength(5 * displays);
+    expect(JSON.stringify(rows)).not.toMatch(/PRIVATE|example|https|demo-042/);
+    expect(rows.slice(-5)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: "credentials", action: "block" }),
+      expect.objectContaining({ reason: "external", action: "warn" }),
+      expect.objectContaining({ reason: "image", action: "hide", count: 2 }),
+      expect.objectContaining({ reason: "handler", action: "remove" }),
+      expect.objectContaining({ reason: "style", action: "remove" })
+    ]));
+    expect(requests).toEqual([]);
+  }
+});

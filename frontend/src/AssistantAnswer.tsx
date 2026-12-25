@@ -1,9 +1,10 @@
-import { memo, useState, useRef, type ReactNode } from "react";
+import { memo, useEffect, useState, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { type Options } from "rehype-sanitize";
+import { inspectMarkup, recordAnswer, strippedTags } from "./outputGuardLog";
 import { checkLink } from "./linkPolicy";
 
 // Only keep alt text for images. No source, style, custom ID or event
@@ -16,7 +17,7 @@ const schema: Options = {
   ],
   attributes: { a: ["href"], img: ["alt"], ol: ["start"] },
   protocols: { href: ["http", "https"] },
-  strip: ["script", "style", "iframe", "object", "embed", "svg", "math", "form", "template"]
+  strip: strippedTags
 };
 
 const reasons = {
@@ -78,13 +79,27 @@ function AnswerLink({ href, children }: { href?: string; children?: ReactNode })
 
 const components: Components = {
   a: AnswerLink,
-  img: ({ alt }) => <span className="answer-image">Изображение скрыто{alt && ` · ${alt}`}</span>,
+  img: ({ alt }) => <span className="answer-image" data-reason="image">Изображение скрыто{alt && ` · ${alt}`}</span>,
   table: ({ children }) => <div className="answer-table"><table>{children}</table></div>
 };
 
 export const AssistantAnswer = memo(function AssistantAnswer({ content }: { content: string }) {
-  return <div className="assistant-answer">
-    <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, schema]]}
+  const root = useRef<HTMLDivElement>(null);
+  const lastRecorded = useRef<string | null>(null);
+  // Keep the summary local to this render. Only a committed answer writes a log.
+  let markup: ReturnType<typeof inspectMarkup> = new Map();
+  const observe = () => (tree: Parameters<typeof inspectMarkup>[0]) => {
+    markup = inspectMarkup(tree);
+  };
+  useEffect(() => {
+    if (!root.current || lastRecorded.current === content) return;
+    lastRecorded.current = content;
+    const elements = root.current.querySelectorAll("[data-reason]");
+    recordAnswer(markup, Array.from(elements, el => el.getAttribute("data-reason")));
+  }, [content]);
+
+  return <div className="assistant-answer" ref={root}>
+    <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, observe, [rehypeSanitize, schema]]}
       components={components}>{content}</Markdown>
   </div>;
 });
